@@ -1959,7 +1959,11 @@ func (c *Controller) recordPoll(p providers.Provider, st provState, interest []s
 		if down {
 			summary = unmutedWorstSummary(st.res, interest)
 		}
+		prev := c.outages.DownSummary(p.ID)
 		if n := c.outages.Update(p.ID, p.Name, summary, down); n != nil {
+			if n.Recovery && prev != "" && incidentListed(st.res, prev) {
+				n.Body = monitor.DowngradedBody(p.Name, prev)
+			}
 			c.deliver(p.ID, n, p.StatusPage(), false,
 				c.alertSuppressedReason(p.ID, st.res, interest))
 			// Persisted AFTER delivery, for two reasons. The state must

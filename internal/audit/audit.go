@@ -853,7 +853,10 @@ func loadCaptures(dir string, p providers.Provider, regions []string) ([]Capture
 			return nil, err
 		}
 		c := Capture{Provider: p.ID, Path: filepath.Join(dir, name), Time: ts}
-		res, perr := providers.ParseFeed(p, data)
+		// As of the capture's own time: an age-dependent rule (stale
+		// demotion, the Statuspage corroboration window) must read the
+		// capture as the live app read it, not as a months-old zombie.
+		res, perr := providers.ParseFeedAt(p, data, ts)
 		if perr != nil {
 			c.ParseErr = perr
 		} else {

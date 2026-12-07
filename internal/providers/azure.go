@@ -11,8 +11,8 @@ import (
 
 // init self-registers the Azure adapter and the Azure provider.
 func init() {
-	RegisterParser(KindAzure, func(_ Provider, data []byte) (Result, error) {
-		return parseAzure(data)
+	RegisterParser(KindAzure, func(_ Provider, data []byte, now time.Time) (Result, error) {
+		return parseAzureAt(data, now)
 	})
 	Register(Provider{
 		ID: "azure", Name: "Azure", Category: CategoryCloud, Kind: KindAzure,

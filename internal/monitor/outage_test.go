@@ -88,3 +88,29 @@ func TestOutageTrackerReset(t *testing.T) {
 		t.Error("after Reset a re-observed outage should alert")
 	}
 }
+
+// TestDownSummaryNamesTheOpenOutage: the caller reads the open outage's summary
+// BEFORE Update, so a recovery can tell "resolved" from "re-rated while open".
+func TestDownSummaryNamesTheOpenOutage(t *testing.T) {
+	o := NewOutageTracker()
+	if got := o.DownSummary("anthropic"); got != "" {
+		t.Errorf("DownSummary before any outage = %q, want empty", got)
+	}
+	o.Update("anthropic", "Anthropic", "Add-in missing", true)
+	if got := o.DownSummary("anthropic"); got != "Add-in missing" {
+		t.Errorf("DownSummary while down = %q, want the outage's summary", got)
+	}
+	o.Update("anthropic", "Anthropic", "", false)
+	o.Update("anthropic", "Anthropic", "", false)
+	if got := o.DownSummary("anthropic"); got != "" {
+		t.Errorf("DownSummary after recovery = %q, want empty", got)
+	}
+}
+
+func TestDowngradedBodySaysStillOpen(t *testing.T) {
+	got := DowngradedBody("Anthropic", "Add-in missing")
+	want := `Anthropic is no longer reporting an outage — "Add-in missing" is still open, now as degraded.`
+	if got != want {
+		t.Errorf("DowngradedBody = %q, want %q", got, want)
+	}
+}

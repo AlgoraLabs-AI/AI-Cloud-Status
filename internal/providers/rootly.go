@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -40,7 +41,7 @@ import (
 // the row reads "feed unavailable" rather than an outage, and the alert audit
 // does not fail the run over a feed nobody outside a browser can read.
 func init() {
-	RegisterPageParser(KindRootly, func(_ Provider, data []byte) (Result, error) {
+	RegisterPageParser(KindRootly, func(_ Provider, data []byte, _ time.Time) (Result, error) {
 		return parseRootly(data)
 	})
 	RegisterLegacy("mistral", KindRootly)

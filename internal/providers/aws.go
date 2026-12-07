@@ -11,8 +11,8 @@ import (
 // init self-registers the AWS adapter and the AWS provider. AWS is 1:1 with its
 // adapter, so both live here.
 func init() {
-	RegisterParser(KindAWS, func(_ Provider, data []byte) (Result, error) {
-		return parseAWS(data)
+	RegisterParser(KindAWS, func(_ Provider, data []byte, now time.Time) (Result, error) {
+		return parseAWSAt(data, now)
 	})
 	Register(Provider{
 		ID: "aws", Name: "AWS", Category: CategoryCloud, Kind: KindAWS,

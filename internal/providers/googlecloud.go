@@ -3,13 +3,14 @@ package providers
 import (
 	"encoding/json"
 	"strings"
+	"time"
 )
 
 // init self-registers the Google Cloud adapter and the two providers derived
 // from its shared incidents.json feed: Google Cloud itself and Gemini (filtered
 // to Gemini-affecting incidents).
 func init() {
-	RegisterParser(KindGoogleCloud, func(p Provider, data []byte) (Result, error) {
+	RegisterParser(KindGoogleCloud, func(p Provider, data []byte, _ time.Time) (Result, error) {
 		return parseGoogleCloud(data, p.Filter)
 	})
 	Register(Provider{

@@ -10,8 +10,8 @@ import (
 
 // init self-registers the xAI adapter and the xAI provider.
 func init() {
-	RegisterParser(KindXAI, func(_ Provider, data []byte) (Result, error) {
-		return parseXAI(data)
+	RegisterParser(KindXAI, func(_ Provider, data []byte, now time.Time) (Result, error) {
+		return parseXAIAt(data, now)
 	})
 	Register(Provider{
 		ID: "xai", Name: "xAI", Category: CategoryAI, Kind: KindXAI,

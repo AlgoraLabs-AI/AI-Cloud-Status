@@ -13,7 +13,7 @@ import (
 // "UNDERMAINTENANCE"},"activeIncidents":[...]} — Perplexity migrated to it,
 // which made the Statuspage parser silently read "always operational".
 func init() {
-	RegisterParser(KindInstatus, func(_ Provider, data []byte) (Result, error) {
+	RegisterParser(KindInstatus, func(_ Provider, data []byte, _ time.Time) (Result, error) {
 		return parseInstatus(data)
 	})
 }
