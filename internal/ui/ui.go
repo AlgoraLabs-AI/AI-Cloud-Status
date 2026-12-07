@@ -331,6 +331,8 @@ type Controller struct {
 	// drained after Run started (0 until then): the end of startup, as the
 	// watchdog judges it.
 	firstBeat atomic.Int64
+	// degradedLog rate-limits the per-poll "provider degraded" log line.
+	degradedLog degradedLog
 	// starvation measures whether the OS is scheduling this process on time;
 	// the watchdog defers a relaunch while it is not (see watchdogDecide).
 	starvation starvationProbe
@@ -1966,10 +1968,20 @@ func (c *Controller) recordPoll(p providers.Provider, st provState, interest []s
 		// up as "operational" here for hours next to a real outage, instead of
 		// leaving no trace at all (the failure mode that hid the 2026-07-23
 		// Azure West US incident for days).
+		// Written when the state changes and hourly while it holds (see
+		// degradedLog), not on every poll.
+		sig := ""
+		labels := strings.Join(st.res.Labels(), " | ")
 		if sev > providers.SevNone || len(st.res.Incidents) > 0 {
+			sig = fmt.Sprintf("%s|%v|%d|%s", sev, down, len(st.res.Incidents), labels)
+		}
+		switch c.degradedLog.observe(p.ID, sig, st.when) {
+		case degradedChanged, degradedRepeat:
 			slog.Info("provider degraded", "id", p.ID, "severity", sev.String(),
 				"down", down, "incidents", len(st.res.Incidents),
-				"summaries", strings.Join(st.res.Labels(), " | "))
+				"summaries", labels)
+		case degradedCleared:
+			slog.Info("provider clear", "id", p.ID)
 		}
 		summary := ""
 		if down {
