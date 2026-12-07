@@ -203,6 +203,17 @@ func Check(ctx context.Context, current string) (*Release, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+		// The anonymous API allows 60 requests an hour per IP, shared with
+		// everything else on the network: behind a NAT or a VPN exit the budget
+		// is often gone, and the soak of v1.1.0 logged HTTP 403 on most checks.
+		// The web redirect is not rate-limited that way and still names the tag.
+		rel, ferr := checkViaRedirect(ctx, current)
+		if ferr != nil {
+			return nil, fmt.Errorf("github releases API answered HTTP %d, and the release page fallback failed: %w", resp.StatusCode, ferr)
+		}
+		return rel, nil
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("github releases API answered HTTP %d", resp.StatusCode)
 	}
@@ -238,6 +249,59 @@ func Check(ctx context.Context, current string) (*Release, error) {
 		if sum, err := fetchSum(ctx, sums, rel.AssetName); err == nil {
 			rel.Sum = sum
 		}
+	}
+	return rel, nil
+}
+
+// webBase is the GitHub web root, used by the rate-limit fallback. A var for
+// the same reason as apiBase.
+var webBase = "https://github.com"
+
+// checkViaRedirect is Check without the API: github.com/<repo>/releases/latest
+// redirects to /releases/tag/<tag>, which names the latest published release
+// (never a draft or a prerelease), and release assets live at the predictable
+// /releases/download/<tag>/<name>. The release notes are not available this
+// way, so the offer carries none.
+//
+// The asset is offered only when SHA256SUMS.txt lists it: the sums file names
+// every asset the release published, so a listed asset exists, and the same
+// checksum rule as Check applies to the install.
+func checkViaRedirect(ctx context.Context, current string) (*Release, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, webBase+"/"+Repo+"/releases/latest", nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkURL(req.URL); err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "AI-Cloud-Status/"+current)
+	c := client()
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	resp.Body.Close()
+	loc, err := resp.Location()
+	if err != nil {
+		return nil, fmt.Errorf("release page answered HTTP %d with no redirect", resp.StatusCode)
+	}
+	const marker = "/releases/tag/"
+	i := strings.LastIndex(loc.Path, marker)
+	if i < 0 {
+		return nil, fmt.Errorf("release page redirected to %s, not a release tag", loc.Path)
+	}
+	tag, err := url.PathUnescape(loc.Path[i+len(marker):])
+	if err != nil || tag == "" || strings.Contains(tag, "/") {
+		return nil, fmt.Errorf("release page redirected to an unreadable tag %q", loc.Path)
+	}
+	if !Newer(tag, current) {
+		return nil, nil
+	}
+	download := webBase + "/" + Repo + "/releases/download/" + url.PathEscape(tag) + "/"
+	rel := &Release{Version: tag, PageURL: webBase + "/" + Repo + "/releases/tag/" + url.PathEscape(tag)}
+	if sum, err := fetchSum(ctx, download+sumsAsset, AssetName()); err == nil {
+		rel.AssetName, rel.AssetURL, rel.Sum = AssetName(), download+AssetName(), sum
 	}
 	return rel, nil
 }
