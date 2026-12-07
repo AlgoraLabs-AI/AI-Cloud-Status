@@ -327,6 +327,13 @@ type Controller struct {
 	// An open menu blocks the beat on macOS and Linux, so the watchdog reads this
 	// to tell "the user is looking at the menu" from "the loop is wedged".
 	lastTrayOpen atomic.Int64
+	// firstBeat is the unix-nano timestamp of the first heartbeat the loop
+	// drained after Run started (0 until then): the end of startup, as the
+	// watchdog judges it.
+	firstBeat atomic.Int64
+	// starvation measures whether the OS is scheduling this process on time;
+	// the watchdog defers a relaunch while it is not (see watchdogDecide).
+	starvation starvationProbe
 	// relaunching guards the one-shot relaunch so a stall and a user Restart can't
 	// both fire os.Exit.
 	relaunching atomic.Bool

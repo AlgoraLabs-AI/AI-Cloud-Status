@@ -2,7 +2,11 @@
 
 package ui
 
-import "syscall"
+import (
+	"syscall"
+
+	"fyne.io/fyne/v2"
+)
 
 // detachedSysProcAttr makes the replacement instance independent of this
 // process so it survives our os.Exit. DETACHED_PROCESS gives the GUI child no
@@ -14,4 +18,12 @@ func detachedSysProcAttr() *syscall.SysProcAttr {
 		createNewProcessGroup = 0x00000200
 	)
 	return &syscall.SysProcAttr{CreationFlags: detachedProcess | createNewProcessGroup}
+}
+
+// notifyOffLoop sends a toast without the Fyne event loop. On Windows Fyne
+// shows a notification by running a PowerShell script on its own goroutine
+// (fyne app_windows.go SendNotification), so it does not need the loop the
+// watchdog has just found stuck.
+func notifyOffLoop(a fyne.App, n *fyne.Notification) {
+	a.SendNotification(n)
 }
