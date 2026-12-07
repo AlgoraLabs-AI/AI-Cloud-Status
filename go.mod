@@ -1,22 +1,22 @@
 module github.com/AlgoraLabs-AI/AI-Cloud-Status
 
-go 1.24
+go 1.26.0
 
-// Build with a patched toolchain. The language level stays at 1.24, but go1.24.0
-// itself ships a standard library with 31 known vulnerabilities that govulncheck
-// reports as REACHABLE from this app's own code — the provider poller's HTTPS
-// path pulls in the affected net/http and crypto/x509 (request smuggling via
-// invalid chunked data, proxy bypass via IPv6 zone IDs, ExtKeyUsageAny disabling
-// policy validation). The app fetches third-party status feeds over the network
-// every poll, so that path is exposed by design. Nothing in this repo can fix a
-// stdlib bug; building with a fixed toolchain is the fix.
-toolchain go1.25.12
+// Build with a patched toolchain. The language level is 1.26 because
+// golang.org/x/image v0.48.0 (the fix for the image decoders fyne reaches)
+// requires it; the toolchain is the newest patch release, because the standard
+// library's net/http and crypto/x509 sit on the provider poller's HTTPS path,
+// which fetches third-party feeds every poll, and govulncheck has reported
+// vulnerabilities there REACHABLE from this app's own code on every older
+// toolchain it was run against (31 on go1.24.0, several on go1.25.12). Nothing
+// in this repo can fix a stdlib bug; building with a fixed toolchain is the fix.
+toolchain go1.27.4
 
 require (
 	fyne.io/fyne/v2 v2.7.4
-	fyne.io/systray v1.12.1
+	fyne.io/systray v1.12.2
 	github.com/prometheus-community/pro-bing v0.7.0
-	golang.org/x/sys v0.31.0
+	golang.org/x/sys v0.50.0
 )
 
 require (
@@ -49,9 +49,9 @@ require (
 	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef // indirect
 	github.com/stretchr/testify v1.11.1 // indirect
 	github.com/yuin/goldmark v1.7.8 // indirect
-	golang.org/x/image v0.24.0 // indirect
-	golang.org/x/net v0.38.0 // indirect
-	golang.org/x/sync v0.13.0 // indirect
-	golang.org/x/text v0.23.0 // indirect
+	golang.org/x/image v0.48.0 // indirect
+	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )

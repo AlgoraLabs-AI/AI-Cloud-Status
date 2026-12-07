@@ -49,7 +49,9 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.24'
+          # Read from go.mod's toolchain line, so CI builds the release with the
+          # exact patched toolchain the module pins rather than downloading it.
+          go-version-file: go.mod
 
       - name: Install Linux GUI build deps
         if: runner.os == 'Linux'
