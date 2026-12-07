@@ -497,7 +497,16 @@ func New() *Controller {
 	a.SetIcon(appIcon)
 
 	slog.Info("New: loading config")
-	cfg, _ := config.Load()
+	cfg, cfgErr := config.Load()
+	// Product scopes silenced by default (xAI's non-API products), applied
+	// once per config. Not on a config that failed to load: those are the
+	// defaults standing in for the user's real file, and saving over it is
+	// exactly what Load's quarantine exists to prevent.
+	if cfgErr == nil && cfg.SeedScopeMutes(providers.DefaultMutedScopes) {
+		if err := config.Save(cfg); err != nil {
+			slog.Warn("could not save the seeded scope mutes", "err", err)
+		}
+	}
 	setReducedMotionPref(cfg.ReducedMotion)
 	i18n.Set(cfg.Language) // select UI language before any string is built
 

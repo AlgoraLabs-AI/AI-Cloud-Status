@@ -165,6 +165,11 @@ type Incident struct {
 	// Regions are the affected region/location identifiers (e.g. "us-east-1",
 	// "West Europe"). Empty means global / region-agnostic.
 	Regions []string
+	// ProductScope marks Regions as product scopes rather than geography (xAI's
+	// "Grok Build", "Grok API", …): they can be silenced like a region, but a
+	// geographic regions-of-interest list must not drop them, because no
+	// product is in "us-east" or out of it. See inScope.
+	ProductScope bool
 	// The fields below are OPTIONAL drill-down detail surfaced in the incident
 	// detail panel. They are populated only by feeds that expose them (e.g.
 	// Atlassian Statuspage); other adapters leave them zero, and the UI degrades
@@ -229,7 +234,7 @@ func (i Incident) Label() string {
 func (i Incident) InScope(interest []string) bool { return i.inScope(interest) }
 
 func (i Incident) inScope(interest []string) bool {
-	if len(interest) == 0 || i.IsGlobal() {
+	if len(interest) == 0 || i.IsGlobal() || i.ProductScope {
 		return true
 	}
 	for _, r := range i.Regions {

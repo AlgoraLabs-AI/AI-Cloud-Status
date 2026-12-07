@@ -197,6 +197,35 @@ type Config struct {
 	TrayNoticeShown bool `json:"tray_notice_shown,omitempty"`
 	// Language is the UI language: "en" (default) or "es".
 	Language string `json:"language,omitempty"`
+	// ScopeMutesSeeded is set once the default product-scope mutes (see
+	// SeedScopeMutes) have been applied, so a scope the user reactivates is
+	// never silenced again by the next launch.
+	ScopeMutesSeeded bool `json:"scope_mutes_seeded,omitempty"`
+}
+
+// SeedScopeMutes deactivates each of scopes "until reactivated", once per
+// config: the first call on a config adds the scopes it does not already carry
+// an entry for and marks the config seeded; every later call is a no-op. It
+// reports whether it changed anything (the caller then saves).
+//
+// An existing entry is left alone (a timed mute the user chose is theirs), and
+// a scope the user reactivates afterwards stays active: the seeded flag, not
+// the map, is what remembers that the defaults were applied.
+func (c *Config) SeedScopeMutes(scopes []string) bool {
+	if c.ScopeMutesSeeded {
+		return false
+	}
+	if c.RegionMutedUntil == nil {
+		c.RegionMutedUntil = map[string]int64{}
+	}
+	for _, s := range scopes {
+		s = NormalizeRegion(s)
+		if _, ok := c.RegionMutedUntil[s]; s != "" && !ok {
+			c.RegionMutedUntil[s] = RegionMuteForever
+		}
+	}
+	c.ScopeMutesSeeded = true
+	return true
 }
 
 // Clone returns a deep copy of the config: every map and slice field is copied
