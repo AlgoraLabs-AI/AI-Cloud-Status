@@ -52,8 +52,8 @@ Fixes from a seven-week soak of 1.1.0.
   it holds, instead of on every poll, where it was 71% of the log; "provider
   clear" marks the end.
 - Built with Go 1.27.4, and Go 1.26 is the minimum to build from source.
-  golang.org/x/image, x/net, x/sys and x/text are updated, which clears the
-  vulnerabilities govulncheck reported as reachable in 1.1.0's build.
+  golang.org/x/image, x/net, x/sys, x/text and goldmark are updated, which
+  clears the vulnerabilities govulncheck reported as reachable in 1.1.0's build.
 
 ## [1.1.0] - 2026-10-12
 
