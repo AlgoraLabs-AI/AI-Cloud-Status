@@ -24,18 +24,18 @@ func TestXAIFamily(t *testing.T) {
 		"Grok (Build)":                        "Grok Build",
 		"Third-party Model Providers":         "Third-party Model Providers",
 		"Origin":                              "Origin",
-		"Grok: grok.com":                      "Grok",
-		"Grok: Voice":                         "Grok",
-		"Grok: iOS":                           "Grok",
-		"Grok: Android":                       "Grok",
-		"Grok: Imagine":                       "Grok",
+		"Grok: grok.com":                      "Grok Apps",
+		"Grok: Voice":                         "Grok Apps",
+		"Grok: iOS":                           "Grok Apps",
+		"Grok: Android":                       "Grok Apps",
+		"Grok: Imagine":                       "Grok Apps",
 		"Grok API: Chat (Global, api.x.ai)":   "Grok API",
 		"Grok API: Chat (US, us.api.x.ai)":    "Grok API",
 		"Grok API: Chat":                      "Grok API",
 		"Grok API: Voice":                     "Grok API",
 		"Grok API: Imagine":                   "Grok API",
 		"API (us-east-1.api.x.ai)":            "API", // the 2026-07 feed's shape
-		"Grok (Web)":                          "Grok",
+		"Grok (Web)":                          "Grok Apps",
 	} {
 		if got := xaiFamily(scope); got != want {
 			t.Errorf("xaiFamily(%q) = %q, want %q", scope, got, want)
@@ -55,9 +55,30 @@ func TestDefaultMutedScopesAreRealFamilies(t *testing.T) {
 			t.Errorf("DefaultMutedScopes entry %q is not its own family (%q)", s, xaiFamily(s))
 		}
 	}
-	for _, kept := range []string{"Grok API", "Grok"} {
+	for _, kept := range []string{"Grok API", xaiAppsFamily} {
 		if slices.Contains(DefaultMutedScopes, kept) {
 			t.Errorf("%q is muted by default; the API and the consumer apps must stay in scope", kept)
+		}
+	}
+}
+
+// TestXAIFamiliesDoNotMatchEachOther: scope mutes go through MatchRegion,
+// which matches by substring both ways. A family whose name contains another's
+// would be silenced with it: plain "Grok" was muted by the default "Grok
+// Build" mute before the apps family was named "Grok Apps".
+func TestXAIFamiliesDoNotMatchEachOther(t *testing.T) {
+	for a := range xaiKnownFamilies {
+		for b := range xaiKnownFamilies {
+			if a != b && MatchRegion(a, []string{b}) {
+				t.Errorf("muting %q would also mute %q", b, a)
+			}
+		}
+	}
+	for _, muted := range DefaultMutedScopes {
+		for _, kept := range []string{"Grok API", xaiAppsFamily} {
+			if MatchRegion(kept, []string{muted}) {
+				t.Errorf("default mute %q silences %q", muted, kept)
+			}
 		}
 	}
 }

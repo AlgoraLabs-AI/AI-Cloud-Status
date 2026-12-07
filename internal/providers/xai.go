@@ -272,9 +272,13 @@ var DefaultMutedScopes = []string{"Grok Build", "Grok Bot", "Origin", "Third-par
 // was chosen. A family outside it is logged once per run, so a rename on xAI's
 // side (which would quietly unmute a product) is noticed in the log.
 var xaiKnownFamilies = map[string]bool{
-	"Grok API": true, "Grok": true, "Grok Build": true, "Grok Bot": true,
+	"Grok API": true, xaiAppsFamily: true, "Grok Build": true, "Grok Bot": true,
 	"Origin": true, "Third-party Model Providers": true,
 }
+
+// xaiAppsFamily is the family of the Grok consumer apps (grok.com, iOS,
+// Android, Voice, Imagine), which the feed prefixes with plain "Grok".
+const xaiAppsFamily = "Grok Apps"
 
 var xaiUnknownFamilyLogged sync.Map
 
@@ -297,6 +301,14 @@ func xaiFamily(scope string) string {
 	s = strings.TrimSpace(xaiTrailingParen.ReplaceAllString(s, ""))
 	if s == "" {
 		s = strings.TrimSpace(scope)
+	}
+	// The consumer apps' family is spelled plain "Grok" on the feed. Scopes are
+	// silenced through MatchRegion, which matches by substring in both
+	// directions (so "us-east" covers "us-east-1"), and "grok" is a substring of
+	// "grok build": muting Grok Build would have muted the apps too. No family
+	// name may contain another; TestXAIFamiliesDoNotMatchEachOther holds that.
+	if s == "Grok" {
+		s = xaiAppsFamily
 	}
 	if !xaiKnownFamilies[s] {
 		if _, seen := xaiUnknownFamilyLogged.LoadOrStore(s, true); !seen {

@@ -1626,8 +1626,8 @@ func TestParseXAIActive(t *testing.T) {
 	if web.Severity != SevMinor {
 		t.Errorf("Grok Web severity = %v, want minor (severity: degraded)", web.Severity)
 	}
-	if !slices.Equal(web.Regions, []string{"Grok"}) {
-		t.Errorf("Grok Web regions = %v, want [Grok] — its product family, and no geography", web.Regions)
+	if !slices.Equal(web.Regions, []string{"Grok Apps"}) {
+		t.Errorf("Grok Web regions = %v, want [Grok Apps] — its product family, and no geography", web.Regions)
 	}
 
 	// Open since 1 June but silent ever since: demoted so it cannot pin the
