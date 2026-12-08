@@ -179,6 +179,20 @@ func unmutedWorstSummary(res providers.Result, interest []string) string {
 	return summary
 }
 
+// incidentListed reports whether res still lists an incident with this
+// summary: the recovery-side counterpart of unmutedWorstSummary, which named
+// the outage by that same Summary when it opened. It tells an outage whose
+// incident was resolved from one whose incident is still open but no longer
+// rated an outage (see providers.statuspageCorroborate).
+func incidentListed(res providers.Result, summary string) bool {
+	for _, inc := range res.Incidents {
+		if inc.Summary == summary {
+			return true
+		}
+	}
+	return false
+}
+
 // sampleDownRegions derives the per-sample DownRegions for a provider history
 // sample from its result and the regions of interest. unscoped is true when a
 // MAJOR incident is global (or coexists with regional ones) — recorded as an

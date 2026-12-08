@@ -30,6 +30,12 @@ const updateCheckDelay = 30 * time.Second
 // about a release without being restarted.
 const updateCheckEvery = 6 * time.Hour
 
+// updateRetryAfter is the wait after a FAILED check. A failure is usually
+// transient (no network yet, a rate-limited API), and waiting a whole
+// updateCheckEvery after one meant a fresh launch on a bad network could go
+// six hours without ever having checked.
+const updateRetryAfter = 30 * time.Minute
+
 // updateCheckTimeout bounds a single check. Reaching GitHub is optional; hanging
 // on it is not.
 const updateCheckTimeout = 30 * time.Second
@@ -45,11 +51,14 @@ func (c *Controller) runUpdateChecker(ctx context.Context) {
 	case <-time.After(updateCheckDelay):
 	}
 	for {
-		c.checkForUpdate(ctx, false)
+		wait := updateCheckEvery
+		if !c.checkForUpdate(ctx, false) {
+			wait = updateRetryAfter
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(updateCheckEvery):
+		case <-time.After(wait):
 		}
 	}
 }
@@ -74,8 +83,9 @@ func (c *Controller) revealForAnswer() {
 
 // checkForUpdate runs one check. When manual is true it was asked for from the
 // menu, so the "you are up to date" and failure answers are shown — silence
-// would read as the menu item doing nothing.
-func (c *Controller) checkForUpdate(ctx context.Context, manual bool) {
+// would read as the menu item doing nothing. It reports whether the check got
+// an answer (newer or not), so the background loop can retry a failure sooner.
+func (c *Controller) checkForUpdate(ctx context.Context, manual bool) bool {
 	cctx, cancel := context.WithTimeout(ctx, updateCheckTimeout)
 	defer cancel()
 
@@ -88,7 +98,7 @@ func (c *Controller) checkForUpdate(ctx context.Context, manual bool) {
 				dialog.ShowError(err, c.window)
 			})
 		}
-		return
+		return false
 	}
 	if rel == nil {
 		if manual {
@@ -98,7 +108,7 @@ func (c *Controller) checkForUpdate(ctx context.Context, manual bool) {
 					fmt.Sprintf(i18n.T().UpdateUpToDate, Version), c.window)
 			})
 		}
-		return
+		return true
 	}
 	// Offer a given version once per run. Without this the 6-hourly re-check
 	// would reopen a dialog the user already dismissed with "Later".
@@ -107,9 +117,10 @@ func (c *Controller) checkForUpdate(ctx context.Context, manual bool) {
 	c.offeredUpdate = rel.Version
 	c.mu.Unlock()
 	if already && !manual {
-		return
+		return true
 	}
 	fyne.Do(func() { c.showUpdateDialog(rel) })
+	return true
 }
 
 // showUpdateDialog presents the available release. Must run on the Fyne thread.

@@ -64,7 +64,7 @@ func (c *Controller) setDebugLogging(on bool) {
 // settings to reclaim a few megabytes.
 var diagnosticFiles = []string{
 	"acs.log", "acs.log.1", "acs.log.1.gz", "acs.log.2.gz", "acs.log.3.gz",
-	"acs.log.rotating", "alert-log.jsonl",
+	"acs.log.rotating", "alert-log.jsonl", watchdogDumpFile,
 }
 
 // diagnosticDirs are the diagnostic directories, removed whole.

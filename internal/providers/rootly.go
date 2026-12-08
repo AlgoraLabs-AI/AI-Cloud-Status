@@ -7,10 +7,20 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 )
 
-// init self-registers the Rootly adapter and the Mistral provider it backs.
+// init self-registers the Rootly adapter as the LEGACY reader of Mistral's
+// archived page captures. No live provider uses it since v1.2.0.
+//
+// Rootly redesigned the page around 2026-10-17 and this adapter's anchors (the
+// "Services" heading, the <details> rows, the text-4xl banner) went with it; the
+// same redesign added a Statuspage-compatible summary.json, which Mistral now
+// reads (see mistral.go). The adapter stays because the archive outlives the
+// feed: the .html.gz captures recorded while Mistral was a page provider are
+// still replayed by cmd/alertaudit, and RegisterLegacy hands them to it. The
+// account below is how it read the page while it was live.
 //
 // Mistral's status page (status.mistral.ai) moved from Checkly to Rootly. The
 // Checkly JSON endpoint the previous adapter read answers 404 now, and the Rootly
@@ -31,14 +41,10 @@ import (
 // the row reads "feed unavailable" rather than an outage, and the alert audit
 // does not fail the run over a feed nobody outside a browser can read.
 func init() {
-	RegisterPageParser(KindRootly, func(_ Provider, data []byte) (Result, error) {
+	RegisterPageParser(KindRootly, func(_ Provider, data []byte, _ time.Time) (Result, error) {
 		return parseRootly(data)
 	})
-	Register(Provider{
-		ID: "mistral", Name: "Mistral", Category: CategoryAI, Kind: KindRootly,
-		URL:      "https://status.mistral.ai/",
-		Optional: true,
-	})
+	RegisterLegacy("mistral", KindRootly)
 }
 
 var (

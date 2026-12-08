@@ -20,7 +20,7 @@ import (
 // to this adapter, so the archive stays readable without a live Checkly
 // provider and without the audit reading a changed feed as a broken parser.
 func init() {
-	RegisterParser(KindCheckly, func(_ Provider, data []byte) (Result, error) {
+	RegisterParser(KindCheckly, func(_ Provider, data []byte, _ time.Time) (Result, error) {
 		return parseCheckly(data)
 	})
 	RegisterLegacy("mistral", KindCheckly)

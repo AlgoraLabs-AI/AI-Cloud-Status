@@ -3,11 +3,18 @@ package providers
 import (
 	"sort"
 	"sync"
+	"time"
 )
 
 // ParseFunc parses a provider's raw feed bytes into a Result. The Provider is
 // passed so adapters can read per-provider configuration (e.g. Filter).
-type ParseFunc func(p Provider, data []byte) (Result, error)
+//
+// now is the instant the bytes describe: the wall clock for a live poll, the
+// capture's own timestamp when cmd/alertaudit replays the archive. Every
+// age-dependent rule (stale demotion, the Statuspage corroboration window)
+// reads it instead of time.Now, so a replayed capture is judged as it was
+// when it was recorded rather than as a months-old zombie.
+type ParseFunc func(p Provider, data []byte, now time.Time) (Result, error)
 
 // The registry is the heart of the modular, self-registering provider system.
 // Both provider definitions and feed adapters register themselves from their own

@@ -1308,8 +1308,8 @@ func TestParseRootlyAnEmptyBannerIsAnError(t *testing.T) {
 // a Checkly body arriving from the live host today IS an unreadable feed.
 func TestParseFeedReadsAnArchivedCaptureWithTheAdapterOfItsTime(t *testing.T) {
 	mistral, ok := providerByID("mistral")
-	if !ok || mistral.Kind != KindRootly {
-		t.Fatalf("mistral = %+v, want the Rootly provider", mistral)
+	if !ok || mistral.Kind != KindStatuspage {
+		t.Fatalf("mistral = %+v, want the Statuspage provider", mistral)
 	}
 	capture := readFixture(t, filepath.Join("captures", "mistral-20260727-113302-major.json"))
 	res, err := ParseFeed(mistral, capture)
@@ -1320,7 +1320,45 @@ func TestParseFeedReadsAnArchivedCaptureWithTheAdapterOfItsTime(t *testing.T) {
 		t.Errorf("archived capture read as %v with %d incidents, want the MEDIUM incident it recorded", res.Severity, len(res.Incidents))
 	}
 	if _, err := parse(mistral, capture); err == nil {
-		t.Error("the live parser accepted a Checkly body for the Rootly provider")
+		t.Error("the live parser accepted a Checkly body for the Statuspage provider")
+	}
+}
+
+// TestMistralReadsItsStatuspageSummary: Rootly's 2026-10 redesign added a
+// Statuspage-compatible summary.json, and that is Mistral's feed now. The
+// fixture is the live answer of 2026-12-07 (sixteen components, all clear).
+func TestMistralReadsItsStatuspageSummary(t *testing.T) {
+	mistral, ok := providerByID("mistral")
+	if !ok {
+		t.Fatal("mistral is not registered")
+	}
+	if !strings.HasSuffix(mistral.URL, "/api/v2/summary.json") || mistral.Kind.Page() || !mistral.Optional {
+		t.Fatalf("mistral = %+v, want an Optional, non-page summary.json provider", mistral)
+	}
+	res, err := parse(mistral, readFixture(t, "mistral_statuspage_operational.json"))
+	if err != nil {
+		t.Fatalf("live summary.json does not parse: %v", err)
+	}
+	if res.Severity != SevNone || len(res.Incidents) != 0 {
+		t.Errorf("all-clear summary = %v with %+v, want none/0", res.Severity, res.Incidents)
+	}
+}
+
+// TestParseFeedReadsAnArchivedRootlyPageCapture: the .html.gz captures recorded
+// while Mistral was a page provider are still replayed. The Statuspage adapter
+// rejects HTML, so ParseFeed must hand them to Rootly, the adapter of their time.
+func TestParseFeedReadsAnArchivedRootlyPageCapture(t *testing.T) {
+	mistral, _ := providerByID("mistral")
+	page := readFixture(t, "rootly_live_page.html.gz")
+	if _, err := parse(mistral, page); err == nil {
+		t.Fatal("the live Statuspage parser accepted a Rootly page")
+	}
+	res, err := ParseFeed(mistral, page)
+	if err != nil {
+		t.Fatalf("archived Rootly page no longer parses: %v", err)
+	}
+	if res.Severity != SevNone {
+		t.Errorf("archived all-clear page = %v, want none", res.Severity)
 	}
 }
 
@@ -1571,8 +1609,8 @@ func TestParseXAIActive(t *testing.T) {
 	if api.Severity != SevMajor {
 		t.Errorf("API incident severity = %v, want major (severity: unavailable)", api.Severity)
 	}
-	if len(api.Regions) != 1 || api.Regions[0] != "us-east-1" {
-		t.Errorf("API incident regions = %v, want [us-east-1] from the scope prefix", api.Regions)
+	if !slices.Equal(api.Regions, []string{"API", "us-east-1"}) || !api.ProductScope {
+		t.Errorf("API incident regions = %v (product scope %v), want [API us-east-1]: its family, then the region from the scope prefix", api.Regions, api.ProductScope)
 	}
 	if len(api.Components) != 1 || api.Components[0] != "API (us-east-1.api.x.ai)" {
 		t.Errorf("API incident components = %v, want the bracketed scope", api.Components)
@@ -1588,8 +1626,8 @@ func TestParseXAIActive(t *testing.T) {
 	if web.Severity != SevMinor {
 		t.Errorf("Grok Web severity = %v, want minor (severity: degraded)", web.Severity)
 	}
-	if len(web.Regions) != 0 {
-		t.Errorf("Grok Web regions = %v, want none — app scopes are global, not region-partitioned", web.Regions)
+	if !slices.Equal(web.Regions, []string{"Grok Apps"}) {
+		t.Errorf("Grok Web regions = %v, want [Grok Apps] — its product family, and no geography", web.Regions)
 	}
 
 	// Open since 1 June but silent ever since: demoted so it cannot pin the

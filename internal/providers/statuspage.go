@@ -10,8 +10,8 @@ import (
 // providers (OpenAI, Anthropic, Cloudflare, GitHub, Bitbucket, …) each live in
 // their own file and only need a Register call.
 func init() {
-	RegisterParser(KindStatuspage, func(_ Provider, data []byte) (Result, error) {
-		return parseStatuspage(data)
+	RegisterParser(KindStatuspage, func(_ Provider, data []byte, now time.Time) (Result, error) {
+		return parseStatuspageAt(data, now)
 	})
 }
 
@@ -30,16 +30,18 @@ type statuspageSummary struct {
 		Indicator   string `json:"indicator"`
 		Description string `json:"description"`
 	} `json:"status"`
-	Incidents []struct {
-		Name       string `json:"name"`
-		Status     string `json:"status"`
-		Impact     string `json:"impact"`
-		Shortlink  string `json:"shortlink"`
-		CreatedAt  string `json:"created_at"`
-		UpdatedAt  string `json:"updated_at"`
-		Components []struct {
-			Name string `json:"name"`
-		} `json:"components"`
+	// Components is the page's live component list; an incident's own
+	// component entries are snapshots, so a component's CURRENT status is
+	// read from here by ID when the page lists it.
+	Components []statuspageComponent `json:"components"`
+	Incidents  []struct {
+		Name       string                `json:"name"`
+		Status     string                `json:"status"`
+		Impact     string                `json:"impact"`
+		Shortlink  string                `json:"shortlink"`
+		CreatedAt  string                `json:"created_at"`
+		UpdatedAt  string                `json:"updated_at"`
+		Components []statuspageComponent `json:"components"`
 		// IncidentUpdates are the human update messages, newest first.
 		IncidentUpdates []struct {
 			Body      string `json:"body"`
@@ -48,8 +50,71 @@ type statuspageSummary struct {
 	} `json:"incidents"`
 }
 
-// parseStatuspage reads status.indicator and the list of unresolved incidents.
+// statuspageComponent is one component entry, on the page or on an incident.
+type statuspageComponent struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
+// statuspageQuietAfter is how long an incident may go without an update before
+// its impact stops speaking for itself. See statuspageCorroborate.
+const statuspageQuietAfter = 2 * time.Hour
+
+// statuspageComponentSeverity maps a component status onto the severity scale.
+// Unknown statuses read as none: a component is evidence only when it says
+// something definite.
+func statuspageComponentSeverity(status string) Severity {
+	switch status {
+	case "degraded_performance":
+		return SevMinor
+	case "partial_outage":
+		return SevMajor
+	case "major_outage":
+		return SevCritical
+	default: // operational, under_maintenance, unknown
+		return SevNone
+	}
+}
+
+// statuspageCorroborate decides an unresolved incident's severity from the
+// impact its author set, the worst current status of the components it names
+// (comp), the page's own indicator (page), and how long the incident has gone
+// without an update (quiet; quietKnown is false when the feed gives no time).
+//
+// The impact is a judgment typed when the incident is filed and rarely lowered
+// afterwards. Three weeks of captures (2026-11/12) show it overstating in one
+// recognisable shape: Anthropic filed "major" for "Claude for Microsoft 365
+// add-in missing for some users" while its page said minor and the component
+// degraded, then left it untouched for a day at a time — six days of a red row
+// and an outage alert. Its other false reds (platform.claude.com errors, Apple
+// sign-up, meetings) share the shape: median 6 h to 4 days between updates.
+// Every real major/critical incident in the same corpus — GitHub, OpenAI,
+// Anthropic's own model errors — was updated at least every 40-60 minutes, and
+// neither the page nor the components are a safe witness against it: GitHub
+// raised "Delays for Pull Requests and Webhook deliveries" to critical for 3.5
+// hours with its page at minor and its components merely degraded.
+//
+// So the impact stands while someone is working the incident. Once it has gone
+// statuspageQuietAfter without an update and the page does not back it, it
+// falls to the page's level, never below minor and never above the impact. A
+// component worse than the impact raises it either way: that is the
+// provider's own current state.
+func statuspageCorroborate(impact, comp, page Severity, quiet time.Duration, quietKnown bool) Severity {
+	if !quietKnown || quiet <= statuspageQuietAfter || page >= impact {
+		return max(impact, comp)
+	}
+	return max(comp, min(impact, max(page, SevMinor)))
+}
+
+// parseStatuspage reads status.indicator and the list of unresolved incidents,
+// as of the wall clock.
 func parseStatuspage(data []byte) (Result, error) {
+	return parseStatuspageAt(data, time.Now())
+}
+
+// parseStatuspageAt is parseStatuspage as of now (see ParseFunc).
+func parseStatuspageAt(data []byte, now time.Time) (Result, error) {
 	var s statuspageSummary
 	if err := json.Unmarshal(decodeFeed(data), &s); err != nil {
 		return Result{}, err
@@ -58,8 +123,16 @@ func parseStatuspage(data []byte) (Result, error) {
 		return Result{}, errors.New("statuspage: response carries no status object")
 	}
 
+	page := statuspageIndicatorSeverity(s.Status.Indicator)
+	live := make(map[string]string, len(s.Components))
+	for _, c := range s.Components {
+		if c.ID != "" {
+			live[c.ID] = c.Status
+		}
+	}
+
 	res := Result{
-		Severity: statuspageIndicatorSeverity(s.Status.Indicator),
+		Severity: page,
 		Summary:  s.Status.Description,
 	}
 	for _, inc := range s.Incidents {
@@ -68,10 +141,22 @@ func parseStatuspage(data []byte) (Result, error) {
 			// region data), so they are recorded as global. The per-incident
 			// impact uses the same vocabulary as the top-level indicator.
 			var comps []string
-			for _, comp := range inc.Components {
-				if comp.Name != "" {
-					comps = append(comps, comp.Name)
+			comp := SevNone
+			for _, c := range inc.Components {
+				if c.Name != "" {
+					comps = append(comps, c.Name)
 				}
+				st := c.Status
+				if cur, ok := live[c.ID]; ok {
+					st = cur
+				}
+				comp = max(comp, statuspageComponentSeverity(st))
+			}
+			created := parseStatuspageTime(inc.CreatedAt)
+			updated := parseStatuspageTime(inc.UpdatedAt)
+			last := updated
+			if last.IsZero() {
+				last = created
 			}
 			// Latest update note: the feed orders updates newest-first, but pick
 			// by timestamp so an out-of-order feed can't surface a stale note.
@@ -83,10 +168,11 @@ func parseStatuspage(data []byte) (Result, error) {
 			}
 			res.Incidents = append(res.Incidents, Incident{
 				Summary:    inc.Name,
-				Severity:   statuspageIndicatorSeverity(inc.Impact),
+				Severity: statuspageCorroborate(statuspageIndicatorSeverity(inc.Impact),
+					comp, page, now.Sub(last), !last.IsZero()),
 				Components: comps,
-				Started:    parseStatuspageTime(inc.CreatedAt),
-				Updated:    parseStatuspageTime(inc.UpdatedAt),
+				Started:    created,
+				Updated:    updated,
 				Note:       plainNote(note),
 				URL:        inc.Shortlink,
 			})

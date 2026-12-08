@@ -3,15 +3,17 @@ package providers
 import (
 	"encoding/xml"
 	"errors"
+	"log/slog"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
 // init self-registers the xAI adapter and the xAI provider.
 func init() {
-	RegisterParser(KindXAI, func(_ Provider, data []byte) (Result, error) {
-		return parseXAI(data)
+	RegisterParser(KindXAI, func(_ Provider, data []byte, now time.Time) (Result, error) {
+		return parseXAIAt(data, now)
 	})
 	Register(Provider{
 		ID: "xai", Name: "xAI", Category: CategoryAI, Kind: KindXAI,
@@ -131,8 +133,9 @@ func parseXAIAt(data []byte, now time.Time) (Result, error) {
 		res.Incidents = append(res.Incidents, Incident{
 			Summary:    summary,
 			Severity:   sev,
-			Regions:    xaiRegions(item.Title),
-			Components: xaiComponents(item.Title),
+			Regions:      xaiRegions(item.Title),
+			ProductScope: xaiScope(item.Title) != "",
+			Components:   xaiComponents(item.Title),
 			Started:    started,
 			Updated:    updated,
 			Note:       note,
@@ -236,15 +239,83 @@ func xaiScope(title string) string {
 	return ""
 }
 
-// xaiRegions returns the region a title's scope names, if any. xAI encodes it
-// as an AWS-style code inside the API host ("API (us-east-1.api.x.ai)"); the
-// app-facing scopes ("Grok (Web)", "API Console") name no region and are
-// therefore global, which is correct — they are not region-partitioned.
+// xaiRegions returns the scopes an item can be silenced by: its product family
+// (see xaiFamily) and, when the scope names one, the AWS-style region inside the
+// API host ("API (us-east-1.api.x.ai)"). Nil when the title carries no scope:
+// such an item is global and always in scope.
 func xaiRegions(title string) []string {
-	if r := awsRegionInName.FindString(xaiScope(title)); r != "" {
-		return []string{r}
+	scope := xaiScope(title)
+	if scope == "" {
+		return nil
 	}
-	return nil
+	out := []string{xaiFamily(scope)}
+	if r := awsRegionInName.FindString(scope); r != "" {
+		out = append(out, r)
+	}
+	return out
+}
+
+// DefaultMutedScopes are the xAI product families a new install starts with
+// silenced (the UI seeds them once; reactivating one is permanent).
+//
+// status.x.ai became "SpaceXAI System Status" in 2026-11: of the 195 items on
+// the feed on 2026-12-07 about eleven were the Grok API. The rest were Grok Bot
+// (38), the Grok Build coding products — Cloud Agents, Desktop, Automations,
+// Terminal UI, iOS, Review Agents/Bugbot, cursor.com (113) — Origin (6) and
+// third-party model providers (9), and they kept the xAI row amber nearly all
+// the time for a product most users of an AI-API monitor do not run. Grok API
+// and the Grok consumer apps stay in scope, as does any family this list does
+// not name: an unknown family fails open (shown), never silent.
+var DefaultMutedScopes = []string{"Grok Build", "Grok Bot", "Origin", "Third-party Model Providers"}
+
+// xaiKnownFamilies are the families the feed carried when DefaultMutedScopes
+// was chosen. A family outside it is logged once per run, so a rename on xAI's
+// side (which would quietly unmute a product) is noticed in the log.
+var xaiKnownFamilies = map[string]bool{
+	"Grok API": true, xaiAppsFamily: true, "Grok Build": true, "Grok Bot": true,
+	"Origin": true, "Third-party Model Providers": true,
+}
+
+// xaiAppsFamily is the family of the Grok consumer apps (grok.com, iOS,
+// Android, Voice, Imagine), which the feed prefixes with plain "Grok".
+const xaiAppsFamily = "Grok Apps"
+
+var xaiUnknownFamilyLogged sync.Map
+
+// xaiTrailingParen strips a trailing parenthetical: "(Bugbot)", "(Global, api.x.ai)".
+var xaiTrailingParen = regexp.MustCompile(`\s*\([^()]*\)\s*$`)
+
+// xaiFamily reduces a bracketed scope to its product family: the text before
+// the first colon, without a trailing parenthetical. "Grok Build: Review Agents
+// (Bugbot)" and "Grok Build: cursor.com" are both "Grok Build"; "Grok API: Chat
+// (US, us.api.x.ai)" is "Grok API"; "Grok: grok.com" is "Grok". The feed also
+// spells one item "Grok (Build)", which is Grok Build and not Grok.
+func xaiFamily(scope string) string {
+	s := strings.TrimSpace(scope)
+	if s == "Grok (Build)" {
+		return "Grok Build"
+	}
+	if i := strings.Index(s, ":"); i >= 0 {
+		s = s[:i]
+	}
+	s = strings.TrimSpace(xaiTrailingParen.ReplaceAllString(s, ""))
+	if s == "" {
+		s = strings.TrimSpace(scope)
+	}
+	// The consumer apps' family is spelled plain "Grok" on the feed. Scopes are
+	// silenced through MatchRegion, which matches by substring in both
+	// directions (so "us-east" covers "us-east-1"), and "grok" is a substring of
+	// "grok build": muting Grok Build would have muted the apps too. No family
+	// name may contain another; TestXAIFamiliesDoNotMatchEachOther holds that.
+	if s == "Grok" {
+		s = xaiAppsFamily
+	}
+	if !xaiKnownFamilies[s] {
+		if _, seen := xaiUnknownFamilyLogged.LoadOrStore(s, true); !seen {
+			slog.Info("xai: product family not seen before; shown by default", "family", s, "scope", scope)
+		}
+	}
+	return s
 }
 
 // xaiComponents returns the affected component for an item: its scope label,

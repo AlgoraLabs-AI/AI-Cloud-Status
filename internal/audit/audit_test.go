@@ -24,7 +24,7 @@ func init() {
 	// A page Kind owned by this test binary, with a parser that reads any
 	// body as one major incident: the archive round trip below depends on no
 	// production parser's anchors.
-	providers.RegisterPageParser(testPageKind, func(_ providers.Provider, _ []byte) (providers.Result, error) {
+	providers.RegisterPageParser(testPageKind, func(_ providers.Provider, _ []byte, _ time.Time) (providers.Result, error) {
 		return providers.Result{Severity: providers.SevMajor, Incidents: []providers.Incident{{Summary: "page", Severity: providers.SevMajor}}}, nil
 	})
 }

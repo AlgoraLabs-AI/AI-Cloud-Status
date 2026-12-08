@@ -101,7 +101,10 @@ func (c *Controller) trayMenuHoldsTheBeat() bool {
 // recovery for that case.
 func (c *Controller) runUIWatchdog(ctx context.Context) {
 	defer logPanic("runUIWatchdog")
+	go c.starvation.run(ctx)
 	lastTick := time.Now()
+	lastMetrics := lastTick
+	startupLogged, deferring := false, false
 	for {
 		select {
 		case <-ctx.Done():
@@ -110,23 +113,64 @@ func (c *Controller) runUIWatchdog(ctx context.Context) {
 		}
 		// Post the heartbeat from a throwaway goroutine so this loop can never
 		// block on the fyne.Do queue itself.
-		go fyne.Do(func() { c.lastUIBeat.Store(time.Now().UnixNano()) })
+		go fyne.Do(func() {
+			now := time.Now().UnixNano()
+			c.lastUIBeat.Store(now)
+			c.firstBeat.CompareAndSwap(0, now)
+		})
 
 		now := time.Now()
 		slept := now.Sub(lastTick)
 		lastTick = now
+		sinceStart := now.Sub(c.startedAt)
 
-		if time.Since(c.startedAt) < watchdogStartupGrace {
-			continue
+		first := c.firstBeat.Load()
+		if first != 0 && !startupLogged {
+			startupLogged = true
+			logProcessMetrics("watchdog: startup complete", &c.starvation,
+				"startup", time.Unix(0, first).Sub(c.startedAt).Round(time.Millisecond).String())
 		}
+		if now.Sub(lastMetrics) >= watchdogMetricsEvery {
+			lastMetrics = now
+			logProcessMetrics("watchdog: process metrics", &c.starvation)
+		}
+
 		if c.resumedFromSuspend(slept) {
 			continue
 		}
 		if c.trayMenuHoldsTheBeat() {
 			continue
 		}
-		stale := time.Since(time.Unix(0, c.lastUIBeat.Load()))
-		if stale >= watchdogStallAfter {
+		stale := now.Sub(time.Unix(0, c.lastUIBeat.Load()))
+		gen := effectiveRelaunchGen(inheritedRelaunchGen(), sinceStart)
+		action := watchdogDecide(watchdogInput{
+			sinceStart: sinceStart,
+			started:    first != 0,
+			stale:      stale,
+			gen:        gen,
+			starved:    c.starvation.starved(),
+		})
+		if action != wdDefer && deferring {
+			deferring = false
+			if action == wdWait {
+				slog.Info("watchdog: the loop drained again after a starved stall — no relaunch was needed")
+			}
+		}
+		switch action {
+		case wdWait:
+			continue
+		case wdDefer:
+			if !deferring {
+				deferring = true
+				logProcessMetrics("watchdog: heartbeat stalled but the process is starved — relaunch deferred",
+					&c.starvation, "stale", stale.String(), "gen", gen, "cap", watchdogStarvedCap.String())
+				dumpGoroutines()
+			}
+			continue
+		case wdRelaunch:
+			logProcessMetrics("watchdog: stall metrics", &c.starvation,
+				"stale", stale.String(), "gen", gen, "threshold", stallThreshold(gen).String())
+			dumpGoroutines()
 			if !c.autoRelaunchOnStall(stale) {
 				return
 			}
@@ -209,16 +253,18 @@ func (c *Controller) autoRelaunch(reason string, attrs ...any) bool {
 	if !c.relaunching.CompareAndSwap(false, true) {
 		return true // another recovery path owns it; keep watching
 	}
-	gen := inheritedRelaunchGen()
 	// Ran healthily for a good while before failing → a genuine rare fault, not a
 	// relaunch loop: grant a fresh budget.
-	if time.Since(c.startedAt) > healthyResetDur {
-		gen = 0
-	}
+	gen := effectiveRelaunchGen(inheritedRelaunchGen(), time.Since(c.startedAt))
 	if gen >= maxRelaunchGen {
 		slog.Error(reason+" — relaunch budget exhausted; not auto-relaunching, use the tray Restart",
 			append(attrs, "gen", gen)...)
 		c.relaunching.Store(false)
+		// Stay running, and say so: the window may be blank, and the tray
+		// Restart is the way out. Sent off the event loop where the platform
+		// allows it, because the loop is the thing that is stuck.
+		notifyOffLoop(c.app, fyne.NewNotification("AI Cloud Status is not responding",
+			"The window stopped updating and automatic restarts were used up. Monitoring continues; use Restart in the tray menu."))
 		return false // deliberate and permanent — stop watching
 	}
 	slog.Error(reason+" — relaunching", append(attrs, "gen", gen)...)

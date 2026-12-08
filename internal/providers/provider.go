@@ -165,6 +165,11 @@ type Incident struct {
 	// Regions are the affected region/location identifiers (e.g. "us-east-1",
 	// "West Europe"). Empty means global / region-agnostic.
 	Regions []string
+	// ProductScope marks Regions as product scopes rather than geography (xAI's
+	// "Grok Build", "Grok API", …): they can be silenced like a region, but a
+	// geographic regions-of-interest list must not drop them, because no
+	// product is in "us-east" or out of it. See inScope.
+	ProductScope bool
 	// The fields below are OPTIONAL drill-down detail surfaced in the incident
 	// detail panel. They are populated only by feeds that expose them (e.g.
 	// Atlassian Statuspage); other adapters leave them zero, and the UI degrades
@@ -229,7 +234,7 @@ func (i Incident) Label() string {
 func (i Incident) InScope(interest []string) bool { return i.inScope(interest) }
 
 func (i Incident) inScope(interest []string) bool {
-	if len(interest) == 0 || i.IsGlobal() {
+	if len(interest) == 0 || i.IsGlobal() || i.ProductScope {
 		return true
 	}
 	for _, r := range i.Regions {
@@ -392,11 +397,16 @@ var ErrChallenged = fmt.Errorf("%w: the request was challenged", ErrNoFeed)
 // Adapters register themselves via RegisterParser in their own file's init, so
 // adding a backend requires no edit here.
 func parse(p Provider, data []byte) (Result, error) {
+	return parseAt(p, data, time.Now())
+}
+
+// parseAt is parse as of now (see ParseFunc).
+func parseAt(p Provider, data []byte, now time.Time) (Result, error) {
 	fn, ok := parserFor(p.Kind)
 	if !ok {
 		return Result{Feed: FeedUnreachable}, fmt.Errorf("unknown provider kind %q", p.Kind)
 	}
-	return fn(p, data)
+	return fn(p, data, now)
 }
 
 // ParseFeed re-parses raw feed bytes with the adapter currently registered for
@@ -413,13 +423,19 @@ func parse(p Provider, data []byte) (Result, error) {
 // Checkly JSON, and without this every one of them read as a broken parser
 // the day the provider moved to Rootly. A live Check never takes this path.
 func ParseFeed(p Provider, data []byte) (Result, error) {
-	res, err := parse(p, data)
+	return ParseFeedAt(p, data, time.Now())
+}
+
+// ParseFeedAt is ParseFeed as of now: a replay passes the capture's own
+// timestamp, so the age-dependent rules read the capture as it was recorded.
+func ParseFeedAt(p Provider, data []byte, now time.Time) (Result, error) {
+	res, err := parseAt(p, data, now)
 	if err == nil {
 		return res, nil
 	}
 	for _, k := range legacyKindsFor(p.ID) {
 		if fn, ok := parserFor(k); ok {
-			if r, e := fn(p, data); e == nil {
+			if r, e := fn(p, data, now); e == nil {
 				return r, nil
 			}
 		}

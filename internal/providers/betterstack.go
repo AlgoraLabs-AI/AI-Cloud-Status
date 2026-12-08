@@ -3,6 +3,7 @@ package providers
 import (
 	"encoding/json"
 	"strings"
+	"time"
 )
 
 // init self-registers the Better Stack adapter and the Hugging Face provider it
@@ -13,7 +14,7 @@ import (
 // 301-redirects away, which is why Hugging Face always showed up as
 // feed-unreachable. Better Stack exposes the whole page as JSON at /index.json.
 func init() {
-	RegisterParser(KindBetterStack, func(_ Provider, data []byte) (Result, error) {
+	RegisterParser(KindBetterStack, func(_ Provider, data []byte, _ time.Time) (Result, error) {
 		return parseBetterStack(data)
 	})
 	Register(Provider{

@@ -69,6 +69,25 @@ func NewOutageTracker() *OutageTracker {
 // indicator with no incident detail) — it is named in the outage alert, and
 // echoed back in the recovery alert so the user can tell which incident just
 // cleared.
+// DownSummary returns the summary of id's open outage ("" when it is not down).
+func (o *OutageTracker) DownSummary(id string) string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !o.down[id] {
+		return ""
+	}
+	return o.summary[id]
+}
+
+// DowngradedBody is the recovery body for an outage that ended because its
+// incident was re-rated below an outage while still open (the provider stopped
+// updating an incident it had filed as major), not because it was resolved.
+// "…was resolved" would be false there, and the user would go looking for a
+// resolution the status page does not show.
+func DowngradedBody(name, summary string) string {
+	return fmt.Sprintf("%s is no longer reporting an outage — \"%s\" is still open, now as degraded.", name, summary)
+}
+
 func (o *OutageTracker) Update(id, name, summary string, down bool) *Notification {
 	o.mu.Lock()
 	defer o.mu.Unlock()

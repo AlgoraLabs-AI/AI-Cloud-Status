@@ -5,7 +5,7 @@
 # AI-Cloud-Status (ACS)
 
 <p align="center">
-  <img alt="Go 1.24+" src="https://img.shields.io/badge/Go-1.24+-00ADD8?logo=go&logoColor=white">
+  <img alt="Go 1.26+" src="https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white">
   <img alt="GUI: Fyne" src="https://img.shields.io/badge/GUI-Fyne-2496ED">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey">
   <img alt="System tray" src="https://img.shields.io/badge/runs%20in-system%20tray-5b6ee6">
@@ -270,6 +270,12 @@ the GUI has never been hand-verified there. macOS was hand-verified on 2026-08-1
   that region out of the row's **Status** (so a provider whose only outage is in a
   deactivated region reads **Operational**) and out of the **uptime strip** — and
   you're notified when a timed deactivation expires and monitoring resumes.
+- **Product scopes (xAI).** xAI's feed covers several products, and each incident
+  carries its product family as a chip that deactivates exactly like a region.
+  Grok Build, Grok Bot, Origin and Third-party Model Providers start deactivated
+  (once; reactivate any of them and it stays active), so the row tracks the Grok
+  API and Grok Apps (grok.com and the mobile apps). A product scope is never dropped by a regions-of-interest
+  list, because a product is not a place.
 - **Custom connectivity targets:** add your own IP or hostname (validated) to
   ping alongside `1.1.1.1` / `8.8.8.8`; remove anytime. Persisted to the config.
 - **Custom URL checks:** monitor any HTTP endpoint. **Reachability** (HTTP 200 or
@@ -337,7 +343,8 @@ sudo setcap cap_net_raw=+ep ./acs
 
 ## Build prerequisites
 
-- **Go 1.24+**
+- **Go 1.26+** (the `toolchain` line in `go.mod` fetches the patched release
+  it pins automatically)
 - A **C compiler** and OpenGL/X11 development headers — Fyne uses cgo for its
   GUI/tray. See the [Fyne getting-started guide](https://docs.fyne.io/started/).
   - **Windows:** a UCRT gcc toolchain such as [MSYS2](https://www.msys2.org/)

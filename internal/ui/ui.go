@@ -327,6 +327,15 @@ type Controller struct {
 	// An open menu blocks the beat on macOS and Linux, so the watchdog reads this
 	// to tell "the user is looking at the menu" from "the loop is wedged".
 	lastTrayOpen atomic.Int64
+	// firstBeat is the unix-nano timestamp of the first heartbeat the loop
+	// drained after Run started (0 until then): the end of startup, as the
+	// watchdog judges it.
+	firstBeat atomic.Int64
+	// degradedLog rate-limits the per-poll "provider degraded" log line.
+	degradedLog degradedLog
+	// starvation measures whether the OS is scheduling this process on time;
+	// the watchdog defers a relaunch while it is not (see watchdogDecide).
+	starvation starvationProbe
 	// relaunching guards the one-shot relaunch so a stall and a user Restart can't
 	// both fire os.Exit.
 	relaunching atomic.Bool
@@ -497,7 +506,16 @@ func New() *Controller {
 	a.SetIcon(appIcon)
 
 	slog.Info("New: loading config")
-	cfg, _ := config.Load()
+	cfg, cfgErr := config.Load()
+	// Product scopes silenced by default (xAI's non-API products), applied
+	// once per config. Not on a config that failed to load: those are the
+	// defaults standing in for the user's real file, and saving over it is
+	// exactly what Load's quarantine exists to prevent.
+	if cfgErr == nil && cfg.SeedScopeMutes(providers.DefaultMutedScopes) {
+		if err := config.Save(cfg); err != nil {
+			slog.Warn("could not save the seeded scope mutes", "err", err)
+		}
+	}
 	setReducedMotionPref(cfg.ReducedMotion)
 	i18n.Set(cfg.Language) // select UI language before any string is built
 
@@ -1950,16 +1968,30 @@ func (c *Controller) recordPoll(p providers.Provider, st provState, interest []s
 		// up as "operational" here for hours next to a real outage, instead of
 		// leaving no trace at all (the failure mode that hid the 2026-07-23
 		// Azure West US incident for days).
+		// Written when the state changes and hourly while it holds (see
+		// degradedLog), not on every poll.
+		sig := ""
+		labels := strings.Join(st.res.Labels(), " | ")
 		if sev > providers.SevNone || len(st.res.Incidents) > 0 {
+			sig = fmt.Sprintf("%s|%v|%d|%s", sev, down, len(st.res.Incidents), labels)
+		}
+		switch c.degradedLog.observe(p.ID, sig, st.when) {
+		case degradedChanged, degradedRepeat:
 			slog.Info("provider degraded", "id", p.ID, "severity", sev.String(),
 				"down", down, "incidents", len(st.res.Incidents),
-				"summaries", strings.Join(st.res.Labels(), " | "))
+				"summaries", labels)
+		case degradedCleared:
+			slog.Info("provider clear", "id", p.ID)
 		}
 		summary := ""
 		if down {
 			summary = unmutedWorstSummary(st.res, interest)
 		}
+		prev := c.outages.DownSummary(p.ID)
 		if n := c.outages.Update(p.ID, p.Name, summary, down); n != nil {
+			if n.Recovery && prev != "" && incidentListed(st.res, prev) {
+				n.Body = monitor.DowngradedBody(p.Name, prev)
+			}
 			c.deliver(p.ID, n, p.StatusPage(), false,
 				c.alertSuppressedReason(p.ID, st.res, interest))
 			// Persisted AFTER delivery, for two reasons. The state must
