@@ -4,56 +4,108 @@ All notable changes to AI Cloud Status are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [1.2.0] - Unreleased
+## [1.2.0] - 2026-12-07
 
-Fixes from a seven-week soak of 1.1.0.
+Everything in this release comes from running 1.1.0 non-stop for seven weeks
+and reading what it logged. Status pages changed under it, one provider went
+blind, one kept a row red for days over an incident nobody was working, and on
+an overloaded machine the app restarted itself in a loop. This release fixes
+all of that, quiets the log, and ships on a patched toolchain.
+
+### Highlights
+
+- Mistral is monitored again.
+- A stale "major" incident no longer keeps a provider red for days.
+- xAI's non-API products (Grok Build, Grok Bot, Origin…) no longer keep the xAI
+  row amber, and each product can be silenced on its own.
+- The app no longer restarts itself in a loop when the machine is overloaded.
+- Update checks work behind a shared or rate-limited IP.
+- No known vulnerabilities in the shipped binary (`govulncheck`).
 
 ### Fixed
 
-- **Mistral is readable again.** Its Rootly page was redesigned on 2026-10-20 and
-  the page adapter has read nothing since. status.mistral.ai now serves an
-  Atlassian Statuspage `summary.json` without a Cloudflare challenge, and Mistral
-  reads that. The Rootly adapter stays, for archived captures only.
-- **A quiet, uncorroborated incident is no longer an outage.** A Statuspage
-  incident's impact is typed when it is filed and rarely lowered: Anthropic filed
-  "major" for an add-in missing for some users, with the page and the component
-  at minor, and the row stayed red with an outage alert for six days. An incident
-  keeps its impact while it is being updated or the page backs it; after two hours
-  with no update and no backing it falls to the page's level, never below
-  degraded, and a component in a worse state raises it. Replayed over the archive,
-  GitHub's real critical escalation still alerts. When the outage ends that way,
-  the notification says the incident is still open, not that it was resolved.
-- **The watchdog no longer relaunches a starved machine in a loop.** On a machine
-  that was out of CPU the app relaunched five times in 50 minutes, each successor
-  judged stalled while it was still painting. Startup is now judged only once the
-  window has drawn, the stall threshold doubles with each relaunch in a chain
-  (40 s, 80 s, 160 s, 320 s), and while the process is not being scheduled on time
-  the relaunch is deferred, for up to 10 minutes. Each stall logs the process
-  metrics and writes a goroutine dump (`watchdog-goroutines.txt`), and a used-up
-  relaunch budget is reported in a notification.
-- **Update checks get through a rate-limited API.** The anonymous GitHub API
-  answered HTTP 403 on most checks. A 403 or 429 now falls back to the release
-  page's redirect, under the same checksum rule, and a failed check is retried in
-  30 minutes instead of six hours.
+- **Mistral is readable again.** Mistral redesigned its status page on
+  2026-10-20, and 1.1.0 has shown it as unreadable ever since. status.mistral.ai
+  now publishes a standard Statuspage `summary.json` that is not behind the
+  Cloudflare challenge, and Mistral is read from it: a structured feed instead
+  of scraped HTML. The page reader stays only so the capture archive from before
+  the change can still be replayed.
+- **A stale, uncorroborated incident is no longer an outage.** Statuspage
+  incidents carry an impact chosen when they are filed and rarely lowered.
+  Anthropic filed "major" for an add-in missing for some users, while its own
+  page and the affected component said minor, then left the incident untouched:
+  the row stayed red, with an outage notification, for six days.
+  - An incident keeps the impact it was filed with while it is being worked
+    (updated in the last two hours) or while the page agrees with it.
+  - After two hours with no update and no backing, it is rated at the page's
+    level instead, never lower than degraded.
+  - An affected component in a worse state than the impact raises it.
+  - Replayed over seven weeks of captured feeds, the rule changes only quiet
+    incidents. GitHub's real critical escalation, updated every few minutes and
+    over within 3.5 hours, still alerts exactly as before.
+  - When an outage ends this way, the notification says the incident is still
+    open, now as degraded. It no longer says it was resolved.
+- **No more restart loops on an overloaded machine.** The app watches its own
+  window and restarts itself if the window stops responding. On a machine
+  starved of CPU it did that five times in 50 minutes: each new copy took
+  minutes to draw its window, was judged frozen while still starting, and was
+  replaced by another slow start.
+  - A starting copy is not judged until its window has drawn (up to 15 minutes).
+  - Each restart in a row needs a freeze twice as long as the last before the
+    next one (40 s, 80 s, 160 s, 320 s).
+  - While the operating system is not giving the app CPU on time, a restart is
+    postponed (up to 10 minutes), because a new copy would start into the same
+    shortage.
+  - When the restarts are used up, a notification says so and points to
+    Restart in the tray menu. Before, this was only in the log.
+- **Update checks get through.** GitHub allows 60 anonymous API requests an hour
+  per IP, shared by everything behind the same router or VPN, and most of
+  1.1.0's checks were refused with HTTP 403. A refused check now reads the latest
+  version from the public release page. The download is still verified against
+  the release's published checksums. A failed check is retried after 30 minutes
+  instead of six hours.
 
 ### Added
 
-- **xAI's products can be silenced one family at a time.** status.x.ai became
-  "SpaceXAI System Status", and most of its incidents are Grok Build (cursor.com,
-  Bugbot, agents), Grok Bot, Origin and third-party model providers rather than
-  the Grok API. Each incident now carries its product family as a scope in the
-  Regions panel. Grok Build, Grok Bot, Origin and Third-party Model Providers
-  start silenced, once; reactivating one is permanent. Grok API, Grok Apps
-  and any family the feed adds later stay in scope.
+- **xAI products as silenceable scopes.** status.x.ai is now "SpaceXAI System
+  Status", and most of what it reports is not the Grok API: Grok Build
+  (cursor.com, Bugbot, coding agents), Grok Bot, Origin and third-party model
+  providers kept the xAI row amber nearly all the time.
+  - Each xAI incident carries its product family as a chip, which you can
+    deactivate exactly like a region.
+  - Grok Build, Grok Bot, Origin and Third-party Model Providers start
+    deactivated. This is applied once, and a family you reactivate stays active.
+  - Grok API, Grok Apps (grok.com and the mobile apps) and any family xAI adds
+    later stay visible. A new family is noted in the log the first time it
+    appears.
+  - A product is not a place, so your regions-of-interest list never hides a
+    product scope.
+- **Diagnostics when the window freezes.** A freeze, an hour of normal running
+  and the end of startup each log the app's memory, goroutines, garbage
+  collection, how late the OS is scheduling it, and the machine's free memory.
+  A freeze also writes `watchdog-goroutines.txt` to the data folder, to attach
+  to a bug report. It is counted as diagnostic data in Settings and removed by
+  *Delete diagnostic data*.
 
 ### Changed
 
-- "provider degraded" is logged when a provider's state changes and hourly while
-  it holds, instead of on every poll, where it was 71% of the log; "provider
-  clear" marks the end.
-- Built with Go 1.27.4, and Go 1.26 is the minimum to build from source.
-  golang.org/x/image, x/net, x/sys, x/text and goldmark are updated, which
-  clears the vulnerabilities govulncheck reported as reachable in 1.1.0's build.
+- **A much quieter log.** "provider degraded" was written on every poll and made
+  up 71% of the log, which pushed everything else out of rotation within days.
+  It is now written when a provider's state changes and once an hour while it
+  holds, and "provider clear" marks the return to normal.
+- **Toolchain and dependencies.**
+  - Built with Go 1.27.4. Building from source needs Go 1.26 or newer, which
+    `golang.org/x/image` requires.
+  - golang.org/x/image, x/net, x/sys, x/text, goldmark and fyne.io/systray are
+    updated. `govulncheck` reported vulnerabilities reachable from 1.1.0's
+    build in the standard library's HTTP stack and in the image and markdown
+    libraries; it reports none in this release's binary.
+
+### Upgrading
+
+Replace the binary, or accept the in-app update. Settings, history and mutes
+carry over. On first launch xAI's Grok Build, Grok Bot, Origin and Third-party
+Model Providers are deactivated once; reactivate any of them from its chip.
 
 ## [1.1.0] - 2026-10-12
 

@@ -145,6 +145,33 @@ jobs:
       - name: Generate checksums
         run: sha256sum AI-Cloud-Status-*.tar.gz AI-Cloud-Status-*.exe > SHA256SUMS.txt
 
+      # The release page carries this version's CHANGELOG.md section, not just
+      # the auto-generated compare link. Only the changelog is checked out.
+      - name: Check out the changelog
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+          path: src
+          persist-credentials: false
+
+      # From "## [X.Y.Z]" up to the next "## [" heading. Fails the release if
+      # the tag has no section, so a release cannot ship without its notes.
+      - name: Extract release notes
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          ver="${REF_NAME#v}"
+          awk -v ver="$ver" '
+            index($0, "## [" ver "]") == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' src/CHANGELOG.md > RELEASE_NOTES.md
+          if ! grep -q '[^[:space:]]' RELEASE_NOTES.md; then
+            echo "CHANGELOG.md has no section for $ver" >&2
+            exit 1
+          fi
+
       - name: Attach binaries to GitHub Release
         # Pinned to a commit, not the mutable `v2` tag: this is the one
         # third-party action in the only job holding a write-scoped token, so a
@@ -156,4 +183,5 @@ jobs:
             AI-Cloud-Status-*.tar.gz
             AI-Cloud-Status-*.exe
             SHA256SUMS.txt
-          generate_release_notes: true
+          body_path: RELEASE_NOTES.md
+          generate_release_notes: true # appended: the "Full Changelog" compare link
